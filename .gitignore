@@ -1,0 +1,17 @@
+@'
+# Segredos e variáveis de ambiente locais
+.env
+
+# Dados gerados pelo agente, índices RAG e memórias
+agent_data/
+storage_s1/
+storage_s2/
+
+# Ambiente virtual e caches do Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+'@ | Out-File -FilePath ".gitignore" -Encoding utf8
