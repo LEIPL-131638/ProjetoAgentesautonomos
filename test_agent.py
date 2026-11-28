@@ -152,9 +152,6 @@ raised = False
 try:
     agent.ingest({str(missing_dir)!r})
 except Exception:
-:q
-q
-q
     raised = True
 assert raised, "Esperava-se uma exceção para pasta inexistente"
 print("OK erro em pasta inexistente (exceção levantada)")
