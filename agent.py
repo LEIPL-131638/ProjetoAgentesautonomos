@@ -18,6 +18,7 @@ from typing import Any
 STORAGE_DIR = Path(os.environ.get("AGENT_STORAGE_DIR", "./agent_data")).resolve()
 SESSION_ID = os.environ.get("AGENT_SESSION_ID", "default")
 
+# Caminhos isolados por diretório de armazenamento para memória e índice RAG
 MEMORY_DIR = STORAGE_DIR / "memory"
 MEMORY_FILE = MEMORY_DIR / "conversation_history.json"
 LONG_TERM_MEMORY_FILE = MEMORY_DIR / "long_term_memory.json"
@@ -26,6 +27,7 @@ RAG_INDEX_FILE = RAG_INDEX_DIR / "index.json"
 
 
 def _load_env_file(env_path: Path) -> None:
+    # Carrega variáveis apenas se ainda não estiverem definidas no ambiente
     if not env_path.is_file():
         return
     for raw_line in env_path.read_text(encoding="utf-8-sig").splitlines():
@@ -49,6 +51,7 @@ _load_optional_dotenv()
 
 
 def _get_gateway_config() -> tuple[str, str, str, str]:
+    # Lê e valida a configuração da gateway e dos modelos
     base_url = os.environ.get("OLLAMA_BASE_URL", "").strip().rstrip("/")
     chat_model = os.environ.get("OLLAMA_MODEL", "llama3.1:latest").strip()
     embed_model = os.environ.get("OLLAMA_EMBED_MODEL", "nomic-embed-text:latest").strip()
@@ -71,6 +74,7 @@ def _gateway_headers(api_key: str) -> dict[str, str]:
 
 
 def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str], timeout: int = 60) -> dict[str, Any]:
+    # Envia pedido JSON e converte erros HTTP/rede em RuntimeError
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
@@ -102,6 +106,7 @@ def _call_gateway_embeddings(texts: list[str], model: str | None = None) -> list
         if isinstance(embeddings, list) and len(embeddings) == len(texts):
             return [[float(x) for x in vec] for vec in embeddings]
     except RuntimeError:
+        # Alternativa para endpoints compatíveis com /api/embeddings 
         legacy_url = f"{base_url}/api/embeddings"
         vectors: list[list[float]] = []
         for text in texts:
@@ -127,6 +132,7 @@ def _cosine_similarity_dense(vec_a: list[float], vec_b: list[float]) -> float:
 
 
 def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 100) -> list[str]:
+    # Divide o texto em blocos sobrepostos para preservar contexto nas fronteiras
     cleaned = text.strip()
     if not cleaned:
         return []
@@ -151,6 +157,7 @@ def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 100) -> list[st
 
 
 def _atomic_write_json(target_file: Path, payload: Any) -> None:
+    # Escreve num ficheiro temporário e substitui atomicamente para evitar ficheiros corrompidos
     target_file.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(target_file.parent), prefix=".tmp_")
     tmp_path = Path(tmp_name)
@@ -199,6 +206,7 @@ def _load_long_term_memories() -> list[str]:
 
 
 def _save_long_term_memories(memories: list[str]) -> None:
+    # Remove duplicados preservando a ordem original
     deduped: list[str] = []
     seen: set[str] = set()
     for m in memories:
@@ -295,6 +303,7 @@ def _strip_inline_tool_json(content: str) -> str:
 
 
 def _update_long_term_memory(prompt: str, reply: str) -> None:
+    # Extrai apenas factos estáveis do utilizador sem interromper o fluxo se falhar
     existing = _load_long_term_memories()
     extraction_messages = [
         {
@@ -336,6 +345,7 @@ def _load_rag_index() -> dict[str, Any]:
 
 
 def _retrieve_relevant_chunks(query: str, top_k: int = 3) -> list[dict[str, Any]]:
+    # Usa o mesmo modelo de embeddings que gerou o índice para comparar vetores
     index_data = _load_rag_index()
     chunks = index_data.get("chunks", [])
     if not chunks:
@@ -360,6 +370,7 @@ def _retrieve_relevant_chunks(query: str, top_k: int = 3) -> list[dict[str, Any]
 
 
 def _append_missing_web_sources(answer_text: str, web_sources: list[dict[str, str]]) -> str:
+    # Garante que os URLs consultados no Tavily aparecem na resposta
     if not web_sources:
         return answer_text
     missing = [
@@ -413,6 +424,7 @@ def _build_response(
             + "\n\n".join(context_blocks)
         )
 
+    # Só disponibiliza web_search fora de conversas casuais quando o RAG não tem correspondência forte
     active_tools: list[dict[str, Any]] | None = None
     if not _is_greeting_or_casual(prompt) and not strong_rag:
         active_tools = [
@@ -438,6 +450,7 @@ def _build_response(
     chat_messages: list[dict[str, Any]] = [
         {"role": "system", "content": "\n\n".join(system_rules)}
     ]
+    # Exclui a última mensagem porque já foi acrescentada explicitamente no fim
     for msg in history[:-1]:
         role = msg.get("role")
         content = msg.get("content")
@@ -447,6 +460,7 @@ def _build_response(
 
     collected_web_sources: list[dict[str, str]] = []
 
+    # Ciclo limitado a 3 iterações para evitar loops de ferramentas
     for _ in range(3):
         message = _call_ollama_chat(chat_messages, tools=active_tools)
         raw_content = str(message.get("content", "")).strip()
@@ -536,6 +550,7 @@ def reset() -> None:
     A call to this function should only delete the conversation history.
     The document index (RAG) should be maintained.
     """
+    # Limpa o histórico de sessão e a memória de longo prazo, mantendo RAG_INDEX_DIR
     if MEMORY_FILE.exists():
         MEMORY_FILE.unlink()
     if LONG_TERM_MEMORY_FILE.exists():
@@ -575,9 +590,14 @@ def ingest(folder: str) -> int:
 
     documents = []
     for path in paths:
+        # utf-8-sig also accepts ordinary UTF-8 and removes an optional BOM.
+        # Let read/decoding errors propagate: silently skipping a file would
+        # make the instructor's knowledge base incomplete.
         text = path.read_text(encoding="utf-8-sig")
         documents.append({
             "text": text,
+            # Preserve a portable source label for citations and chunk metadata.
+            # Relative paths distinguish equally named files in subfolders.
             "source": path.relative_to(source_folder).as_posix(),
         })
 
@@ -610,6 +630,7 @@ def ingest(folder: str) -> int:
             "embedding": vec,
         })
 
+    # Substitui o índice anterior por completo (se a pasta estiver vazia, fica vazio)
     index_payload = {
         "model": embed_model,
         "source_count": len(documents),

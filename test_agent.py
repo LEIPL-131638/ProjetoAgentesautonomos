@@ -24,6 +24,7 @@ def load_env_file(env_path: Path) -> None:
 
 
 def run_in_new_process(code: str, storage_dir: str, session_id: str) -> subprocess.CompletedProcess:
+    # Executa cada cenário num processo separado para validar persistência em disco
     env = os.environ.copy()
     env["AGENT_STORAGE_DIR"] = storage_dir
     env["AGENT_SESSION_ID"] = session_id

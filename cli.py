@@ -5,6 +5,7 @@ from agent import SESSION_ID, STORAGE_DIR, answer, ingest, reset
 
 
 def main() -> None:
+    # Interface de linha de comandos sobre a API pública de agent.py
     print(f"Agente iniciado | Sessão: {SESSION_ID} | Armazenamento: {STORAGE_DIR}")
     print("Comandos: ingest <caminho_da_pasta> | reset | exit")
 
